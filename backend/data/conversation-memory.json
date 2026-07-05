@@ -1,0 +1,32 @@
+{
+  "sessions": [
+    {
+      "sessionId": "default",
+      "turns": [
+        {
+          "role": "user",
+          "content": "How should I add RAG and memory to Luna?",
+          "createdAt": "2026-07-05T13:49:37.750Z"
+        },
+        {
+          "role": "assistant",
+          "content": "Focus: retrieval. User request: How should I add RAG and memory to Luna?. Relevant project context: # Luna Electron + Vite + Express scaffold. ## Run ```bash npm install npm run dev ``` ## AI Integration Luna now includes a local AI foundation with prompt engineering, streaming, memory, and retrieval. The default prov…. Next step: add the smallest implementation that proves this path end to end, then expand from there.",
+          "createdAt": "2026-07-05T13:49:37.751Z"
+        }
+      ],
+      "updatedAt": "2026-07-05T13:49:37.751Z",
+      "lastTurn": "How should I add RAG and memory to Luna?",
+      "metadata": {
+        "focus": "retrieval",
+        "toolSuggestions": [
+          "memory-store",
+          "vector-search"
+        ],
+        "memoryMatches": [],
+        "knowledgeMatches": [
+          "README.md"
+        ]
+      }
+    }
+  ]
+}
