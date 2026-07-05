@@ -87,6 +87,31 @@ async function saveMemoryStore(store) {
 	await writeJson(memoryFile, store);
 }
 
+async function listMemorySessions() {
+	const store = await loadMemoryStore();
+	return [...store.sessions].sort((left, right) => {
+		return new Date(right.updatedAt || 0) - new Date(left.updatedAt || 0);
+	});
+}
+
+async function deleteMemorySession(sessionId) {
+	const store = await loadMemoryStore();
+	const nextSessions = store.sessions.filter((entry) => entry.sessionId !== String(sessionId));
+	const removed = nextSessions.length !== store.sessions.length;
+
+	if (!removed) {
+		return false;
+	}
+
+	store.sessions = nextSessions;
+	await saveMemoryStore(store);
+	return true;
+}
+
+async function clearMemoryStore() {
+	await saveMemoryStore({ sessions: [] });
+}
+
 function normalizeConversationTurn(turn) {
 	return {
 		role: turn.role,
@@ -216,6 +241,9 @@ module.exports = {
 	createSnippet,
 	createVector,
 	cosineSimilarity,
+	clearMemoryStore,
+	deleteMemorySession,
+	listMemorySessions,
 	recordConversationTurn,
 	searchContext,
 };

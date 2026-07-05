@@ -42,7 +42,7 @@ function inferFocus(message) {
 	return 'general reasoning';
 }
 
-function buildSystemPrompt({ focus, memoryMatches, knowledgeMatches }) {
+function buildSystemPrompt({ focus, memoryMatches, knowledgeMatches, assistantName, responseLength }) {
 	const memoryLines = memoryMatches.length
 		? memoryMatches.map((entry) => `- ${createSnippet(entry.text)} (${entry.source})`).join('\n')
 		: '- No prior memory matched this request.';
@@ -51,8 +51,9 @@ function buildSystemPrompt({ focus, memoryMatches, knowledgeMatches }) {
 		: '- No project document matched this request.';
 
 	return [
-		'You are Luna, a project assistant for an Electron + React workspace.',
+		`You are ${assistantName || 'Luna'}, a project assistant for an Electron + React workspace.`,
 		'Answer with concise, actionable guidance.',
+		`Target response length: ${responseLength || 'balanced'}.`,
 		'Use the retrieved memory and project docs when they are relevant.',
 		'If the request is ambiguous, state the assumption and suggest the next implementation step.',
 		`Primary focus: ${focus}.`,
@@ -63,13 +64,13 @@ function buildSystemPrompt({ focus, memoryMatches, knowledgeMatches }) {
 	].join('\n');
 }
 
-function buildAssistantReply({ message, focus, memoryMatches, knowledgeMatches, conversation }) {
+function buildAssistantReply({ message, focus, memoryMatches, knowledgeMatches, conversation, assistantName, responseLength }) {
 	const lastUserTurn = [...conversation].reverse().find((turn) => turn.role === 'user');
 	const memoryHint = memoryMatches[0] ? createSnippet(memoryMatches[0].text) : '';
 	const knowledgeHint = knowledgeMatches[0] ? createSnippet(knowledgeMatches[0].text) : '';
 	const lines = [];
 
-	lines.push(`Focus: ${focus}.`);
+	lines.push(`${assistantName || 'Luna'} focus: ${focus}.`);
 	lines.push(`User request: ${lastUserTurn ? createSnippet(lastUserTurn.content, 240) : createSnippet(message, 240)}.`);
 
 	if (memoryHint) {
@@ -80,7 +81,7 @@ function buildAssistantReply({ message, focus, memoryMatches, knowledgeMatches, 
 		lines.push(`Relevant project context: ${knowledgeHint}.`);
 	}
 
-	lines.push('Next step: add the smallest implementation that proves this path end to end, then expand from there.');
+	lines.push(responseLength === 'short' ? 'Next step: implement the smallest working slice first.' : 'Next step: add the smallest implementation that proves this path end to end, then expand from there.');
 
 	return lines.join(' ');
 }
@@ -118,15 +119,19 @@ async function createChatResponse(payload) {
 	}
 
 	const sessionId = String(payload.sessionId || 'default');
+	const assistantName = String(payload.assistantName || 'Luna').trim();
+	const responseLength = String(payload.responseLength || 'balanced').trim();
 	const conversation = trimConversation(payload.conversation);
 	const focus = inferFocus(message);
 	const { memoryMatches, knowledgeMatches } = await searchContext(message);
-	const systemPrompt = buildSystemPrompt({ focus, memoryMatches, knowledgeMatches });
-	const answer = buildAssistantReply({ message, focus, memoryMatches, knowledgeMatches, conversation });
+	const systemPrompt = buildSystemPrompt({ focus, memoryMatches, knowledgeMatches, assistantName, responseLength });
+	const answer = buildAssistantReply({ message, focus, memoryMatches, knowledgeMatches, conversation, assistantName, responseLength });
 	const toolSuggestions = buildToolSuggestions(message);
 
 	await recordConversationTurn(sessionId, message, answer, {
 		focus,
+		assistantName,
+		responseLength,
 		toolSuggestions,
 		memoryMatches: memoryMatches.map((entry) => entry.source),
 		knowledgeMatches: knowledgeMatches.map((entry) => entry.source),
@@ -134,7 +139,7 @@ async function createChatResponse(payload) {
 
 	return {
 		provider: 'local',
-		model: process.env.LUNA_AI_MODEL || 'luna-local',
+		model: process.env.LUNA_AI_MODEL || assistantName || 'luna-local',
 		sessionId,
 		focus,
 		prompt: systemPrompt,

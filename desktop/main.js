@@ -1,8 +1,34 @@
 const { app, BrowserWindow, clipboard, ipcMain } = require('electron');
 const path = require('path');
 
+let mainWindow = null;
+
+async function loadRenderer(window) {
+	if (app.isPackaged) {
+		await window.loadFile(path.join(__dirname, '..', 'dist', 'renderer', 'index.html'));
+		return;
+	}
+
+	const rendererUrl = 'http://localhost:5173';
+	const retryDelayMs = 500;
+	const maxAttempts = 30;
+
+	for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+		try {
+			await window.loadURL(rendererUrl);
+			return;
+		} catch (error) {
+			if (attempt === maxAttempts) {
+				throw error;
+			}
+
+			await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+		}
+	}
+}
+
 function createWindow() {
-	const window = new BrowserWindow({
+	mainWindow = new BrowserWindow({
 		width: 1280,
 		height: 800,
 		backgroundColor: '#0f172a',
@@ -13,12 +39,14 @@ function createWindow() {
 		},
 	});
 
-	if (app.isPackaged) {
-		window.loadFile(path.join(__dirname, '..', 'dist', 'renderer', 'index.html'));
-		return;
-	}
+	mainWindow.on('closed', () => {
+		mainWindow = null;
+	});
 
-	window.loadURL('http://localhost:5173');
+	loadRenderer(mainWindow).catch((error) => {
+		console.error('Failed to load Luna renderer:', error);
+		app.quit();
+	});
 }
 
 function getWindow(event) {
@@ -73,6 +101,10 @@ app.whenReady().then(() => {
 			createWindow();
 		}
 	});
+});
+
+app.on('before-quit', () => {
+	mainWindow = null;
 });
 
 app.on('window-all-closed', () => {

@@ -40,11 +40,11 @@ async function readStreamingText(response, onChunk) {
 	return accumulated;
 }
 
-export default function AIChatPanel() {
+export default function AIChatPanel({ assistantName = 'Luna', modelName = 'luna-local', responseLength = 'balanced' }) {
 	const [sessionId] = useState(() => crypto.randomUUID());
 	const [prompt, setPrompt] = useState('Explain how prompt engineering, memory, and RAG fit together in Luna.');
 	const [messages, setMessages] = useState(() => [
-		createAssistantTurn('I am ready. Ask about LLMs, streaming, tool calling, memory, or retrieval.'),
+		createAssistantTurn(`I am ${assistantName}. Ask about LLMs, streaming, tool calling, memory, or retrieval.`),
 	]);
 	const [streaming, setStreaming] = useState(true);
 	const [status, setStatus] = useState('Idle');
@@ -80,6 +80,9 @@ export default function AIChatPanel() {
 					body: JSON.stringify({
 						sessionId,
 						message: content,
+						assistantName,
+						responseLength,
+						modelPreference: modelName,
 						conversation: nextMessages,
 					}),
 				});
@@ -119,6 +122,9 @@ export default function AIChatPanel() {
 					body: JSON.stringify({
 						sessionId,
 						message: content,
+						assistantName,
+						responseLength,
+						modelPreference: modelName,
 						conversation: nextMessages,
 					}),
 				});
@@ -152,7 +158,7 @@ export default function AIChatPanel() {
 				<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 					<div>
 						<p className="text-xs uppercase tracking-[0.4em] text-cyan-300/80">AI Integration</p>
-						<h2 className="mt-2 text-3xl font-semibold text-white md:text-4xl">Luna chat workspace</h2>
+						<h2 className="mt-2 text-3xl font-semibold text-white md:text-4xl">{assistantName} chat workspace</h2>
 					</div>
 					<div className="flex flex-wrap gap-2 text-xs uppercase tracking-[0.3em] text-slate-400">
 						<span className="rounded-full border border-white/10 bg-white/5 px-3 py-1">LLM</span>
@@ -223,6 +229,9 @@ export default function AIChatPanel() {
 							<p>Memory: conversation turns are persisted in backend/data/conversation-memory.json.</p>
 							<p>RAG: README and docs Markdown files are ranked with a local vector search.</p>
 							<p>Streaming: the same answer can be emitted as a text stream.</p>
+							<p>Assistant: {assistantName}</p>
+							<p>Model: {modelName}</p>
+							<p>Style: {responseLength}</p>
 						</div>
 					</div>
 
