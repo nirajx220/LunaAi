@@ -1,9 +1,13 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
+const { execFile } = require('child_process');
 const path = require('path');
+const { promisify } = require('util');
 
 const dataDir = path.join(__dirname, '..', 'data');
 const memoryFile = path.join(dataDir, 'conversation-memory.json');
+const execFileAsync = promisify(execFile);
+const embeddingWorkerPath = path.join(__dirname, '..', 'python', 'embedding_worker.py');
 
 function tokenize(text) {
 	return String(text)
@@ -59,6 +63,92 @@ function createSnippet(text, maxLength = 220) {
 	}
 
 	return `${value.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+function mapToNumericVector(tokenMap) {
+	return [...tokenMap.entries()].sort(([leftToken], [rightToken]) => leftToken.localeCompare(rightToken)).map(([, value]) => value);
+}
+
+function normalizeNumericVector(values) {
+	const magnitude = Math.sqrt(values.reduce((sum, value) => sum + value * value, 0));
+
+	if (!magnitude) {
+		return values.slice();
+	}
+
+	return values.map((value) => value / magnitude);
+}
+
+function cosineSimilarityArray(left, right) {
+	const length = Math.min(left.length, right.length);
+	let dotProduct = 0;
+	let leftMagnitude = 0;
+	let rightMagnitude = 0;
+
+	for (let index = 0; index < length; index += 1) {
+		const leftValue = left[index];
+		const rightValue = right[index];
+		dotProduct += leftValue * rightValue;
+		leftMagnitude += leftValue * leftValue;
+		rightMagnitude += rightValue * rightValue;
+	}
+
+	if (!dotProduct || !leftMagnitude || !rightMagnitude) {
+		return 0;
+	}
+
+	return dotProduct / (Math.sqrt(leftMagnitude) * Math.sqrt(rightMagnitude));
+}
+
+async function embedTextsWithPython(texts) {
+	if (!fs.existsSync(embeddingWorkerPath)) {
+		throw new Error('Python embedding worker is missing.');
+	}
+
+	const pythonCommands = [
+		{ command: process.env.PYTHON_EXECUTABLE, args: [] },
+		{ command: process.env.PYTHON, args: [] },
+		{ command: 'python', args: [] },
+		{ command: 'py', args: ['-3'] },
+	];
+	let lastError;
+
+	for (const candidate of pythonCommands.filter((entry) => entry.command)) {
+		try {
+			const result = await execFileAsync(candidate.command, [...candidate.args, embeddingWorkerPath], {
+				input: JSON.stringify({ texts }),
+				maxBuffer: 1024 * 1024,
+				windowsHide: true,
+			});
+			return JSON.parse(result.stdout).embeddings || [];
+		} catch (error) {
+			lastError = error;
+		}
+	}
+
+	throw lastError || new Error('Unable to run Python embedding worker.');
+}
+
+async function createEmbedding(text) {
+	try {
+		const embeddings = await embedTextsWithPython([text]);
+		return embeddings[0] || normalizeNumericVector(mapToNumericVector(createVector(text)));
+	} catch (_error) {
+		return normalizeNumericVector(mapToNumericVector(createVector(text)));
+	}
+}
+
+async function createEmbeddings(texts) {
+	try {
+		const embeddings = await embedTextsWithPython(texts);
+		if (embeddings.length === texts.length) {
+			return embeddings;
+		}
+	} catch (_error) {
+		// Fall back to deterministic token vectors below.
+	}
+
+	return texts.map((text) => normalizeNumericVector(mapToNumericVector(createVector(text))));
 }
 
 async function ensureDataDir() {
@@ -198,20 +288,26 @@ async function loadKnowledgeSources() {
 		sources.push({
 			source: 'README.md',
 			text,
-			vector: createVector(text),
+			vector: null,
 		});
 	}
 
-	return sources;
+	const sourceTexts = sources.map((entry) => entry.text);
+	const embeddings = sourceTexts.length ? await createEmbeddings(sourceTexts) : [];
+
+	return sources.map((entry, index) => ({
+		...entry,
+		vector: embeddings[index] || normalizeNumericVector(mapToNumericVector(createVector(entry.text))),
+	}));
 }
 
 function rankBySimilarity(query, entries, limit = 3) {
-	const queryVector = createVector(query);
+	const queryVector = normalizeNumericVector(mapToNumericVector(createVector(query)));
 
 	return entries
 		.map((entry) => ({
 			...entry,
-			score: cosineSimilarity(queryVector, entry.vector),
+			score: Array.isArray(entry.vector) ? cosineSimilarityArray(queryVector, entry.vector) : cosineSimilarity(queryVector, entry.vector),
 		}))
 		.filter((entry) => entry.score > 0)
 		.sort((left, right) => right.score - left.score)
@@ -225,22 +321,31 @@ async function searchContext(query) {
 		session.turns.map((turn, index) => ({
 			source: `memory:${session.sessionId}:${index}`,
 			text: turn.content,
-			vector: createVector(turn.content),
+			vector: null,
 			sessionId: session.sessionId,
 			role: turn.role,
 		})),
 	);
 
+	const memoryVectors = memoryEntries.length ? await createEmbeddings(memoryEntries.map((entry) => entry.text)) : [];
+	const enrichedMemoryEntries = memoryEntries.map((entry, index) => ({
+		...entry,
+		vector: memoryVectors[index] || normalizeNumericVector(mapToNumericVector(createVector(entry.text))),
+	}));
+
 	return {
-		memoryMatches: rankBySimilarity(query, memoryEntries),
+		memoryMatches: rankBySimilarity(query, enrichedMemoryEntries),
 		knowledgeMatches: rankBySimilarity(query, knowledgeSources),
 	};
 }
 
 module.exports = {
 	createSnippet,
+	createEmbedding,
+	createEmbeddings,
 	createVector,
 	cosineSimilarity,
+	cosineSimilarityArray,
 	clearMemoryStore,
 	deleteMemorySession,
 	listMemorySessions,

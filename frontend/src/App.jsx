@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import AIChatPanel from './components/pages/AIChatPanel';
+import AgentConsolePanel from './components/pages/AgentConsolePanel';
 import MemoryDashboardPanel from './components/pages/MemoryDashboardPanel';
 import SetupWizard from './components/pages/SetupWizard';
 
@@ -8,6 +9,7 @@ const screens = [
   'Home',
   'Sidebar',
   'AI Chat',
+  'Agent System',
   'Settings',
   'Memory',
   'Voice',
@@ -103,7 +105,7 @@ export default function App() {
   function renderScreen() {
     if (activeScreen === 'Splash') {
       return (
-        <div className="relative w-full max-w-6xl overflow-hidden rounded-[2rem] border border-white/10 bg-white/5 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.55)] backdrop-blur-2xl md:p-12">
+        <div className="relative w-full max-w-6xl overflow-hidden rounded-4xl border border-white/10 bg-white/5 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.55)] backdrop-blur-2xl md:p-12">
           <div className="absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cyan-400/25 blur-3xl" />
           <div className="absolute -bottom-20 left-16 h-56 w-56 rounded-full bg-blue-500/20 blur-3xl" />
 
@@ -136,7 +138,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="grid gap-4 rounded-[1.75rem] border border-white/10 bg-slate-950/55 p-5">
+            <div className="grid gap-4 rounded-3xl border border-white/10 bg-slate-950/55 p-5">
               <div className="rounded-2xl border border-white/8 bg-white/5 p-4">
                 <p className="text-xs uppercase tracking-[0.3em] text-slate-400">Current Screen</p>
                 <p className="mt-2 text-2xl font-semibold text-white">Splash</p>
@@ -221,13 +223,17 @@ export default function App() {
       );
     }
 
+    if (activeScreen === 'Agent System') {
+      return <AgentConsolePanel assistantName={assistantSettings.assistantName} />;
+    }
+
     if (activeScreen === 'Memory') {
       return <MemoryDashboardPanel />;
     }
 
     if (activeScreen === 'Settings') {
       return (
-        <div className="w-full max-w-6xl overflow-hidden rounded-[2rem] border border-white/10 bg-slate-950/55 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl md:p-12">
+        <div className="w-full max-w-6xl overflow-hidden rounded-4xl border border-white/10 bg-slate-950/55 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl md:p-12">
           <p className="text-xs uppercase tracking-[0.35em] text-cyan-300/80">Personalization</p>
           <h2 className="mt-4 text-4xl font-semibold text-white md:text-6xl">Assistant settings</h2>
           <p className="mt-5 max-w-2xl text-base leading-8 text-slate-300 md:text-lg">
@@ -276,7 +282,7 @@ export default function App() {
     if (activeScreen === 'Home') {
       return (
         <div className="mx-auto grid w-full max-w-7xl gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-          <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-white/5 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.55)] backdrop-blur-2xl md:p-12">
+          <div className="relative overflow-hidden rounded-4xl border border-white/10 bg-white/5 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.55)] backdrop-blur-2xl md:p-12">
             <div className="absolute -right-24 -top-24 h-64 w-64 rounded-full bg-cyan-400/20 blur-3xl" />
             <div className="relative">
               <p className="text-xs uppercase tracking-[0.4em] text-cyan-300/80">Personal dashboard</p>
@@ -299,7 +305,7 @@ export default function App() {
           </div>
 
           <div className="space-y-4">
-            <div className="rounded-[2rem] border border-white/10 bg-slate-950/55 p-6 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl">
+            <div className="rounded-4xl border border-white/10 bg-slate-950/55 p-6 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl">
               <p className="text-xs uppercase tracking-[0.35em] text-slate-400">Current profile</p>
               <div className="mt-4 space-y-3 text-sm leading-7 text-slate-300">
                 <p>Assistant: {assistantSettings.assistantName}</p>
@@ -308,7 +314,7 @@ export default function App() {
                 <p>Theme: {assistantSettings.theme}</p>
               </div>
             </div>
-            <div className="rounded-[2rem] border border-white/10 bg-slate-950/55 p-6 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl">
+            <div className="rounded-4xl border border-white/10 bg-slate-950/55 p-6 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl">
               <p className="text-xs uppercase tracking-[0.35em] text-slate-400">Desktop controls</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => setActiveScreen('AI Chat')} className="rounded-2xl border border-white/12 bg-white/6 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/10">
@@ -326,7 +332,7 @@ export default function App() {
     }
 
     return (
-      <div className="w-full max-w-5xl rounded-[2rem] border border-white/10 bg-slate-950/50 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl md:p-12">
+      <div className="w-full max-w-5xl rounded-4xl border border-white/10 bg-slate-950/50 p-8 shadow-[0_24px_80px_rgba(2,6,23,0.45)] backdrop-blur-xl md:p-12">
         <p className="text-sm uppercase tracking-[0.35em] text-cyan-300/80">Coming Next</p>
         <h2 className="mt-4 text-4xl font-semibold text-white md:text-6xl">{activeScreen}</h2>
         <p className="mt-5 max-w-2xl text-base leading-8 text-slate-300 md:text-lg">
@@ -355,8 +361,8 @@ export default function App() {
 
   return (
     <main className="min-h-screen overflow-hidden bg-[#07111f] text-slate-100">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(56,189,248,0.22),_transparent_32%),radial-gradient(circle_at_bottom_right,_rgba(14,165,233,0.18),_transparent_28%),linear-gradient(135deg,_#06111f_0%,_#0a1628_45%,_#050b14_100%)]" />
-      <div className="absolute inset-0 opacity-30 [background-image:linear-gradient(rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.08)_1px,transparent_1px)] [background-size:48px_48px]" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.22),transparent_32%),radial-gradient(circle_at_bottom_right,rgba(14,165,233,0.18),transparent_28%),linear-gradient(135deg,#06111f_0%,#0a1628_45%,#050b14_100%)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.08)_1px,transparent_1px)] bg-size-[48px_48px] opacity-30" />
 
       <div className="relative z-10 flex min-h-screen flex-col lg:flex-row">
         <aside className="border-b border-white/8 bg-slate-950/40 px-5 py-4 backdrop-blur-xl lg:w-80 lg:border-b-0 lg:border-r">

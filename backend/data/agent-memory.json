@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "type": "plan",
+      "payload": {
+        "goal": "Find files related to agents in the workspace",
+        "goalType": "filesystem",
+        "plannedAt": "2026-07-05T14:22:43.260Z",
+        "rationale": "Luna identified this task as filesystem and chose the minimal tool path.",
+        "steps": [
+          {
+            "id": "reflect-intent",
+            "tool": "reflection",
+            "action": "summarize_intent",
+            "input": "Find files related to agents in the workspace"
+          },
+          {
+            "id": "filesystem-search",
+            "tool": "filesystem",
+            "action": "search_files",
+            "input": "Find files related to agents in the workspace"
+          }
+        ]
+      },
+      "createdAt": "2026-07-05T14:22:43.261Z"
+    }
+  ]
+}
