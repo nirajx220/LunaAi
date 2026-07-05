@@ -31,6 +31,8 @@ async function writeClipboardText(text) {
 async function searchWorkspaceFiles(query) {
 	const workspaceRoot = path.join(__dirname, '..', '..', '..');
 	const matches = [];
+	const ignoredSegments = new Set(['node_modules', '.git', 'dist', '.vite', 'coverage']);
+	const searchRoots = ['backend', 'desktop', 'frontend', 'docs'];
 
 	async function walk(directoryPath) {
 		let entries;
@@ -42,18 +44,34 @@ async function searchWorkspaceFiles(query) {
 
 		for (const entry of entries) {
 			const resolvedPath = path.join(directoryPath, entry.name);
+			const relativePath = path.relative(workspaceRoot, resolvedPath);
+			const pathSegments = relativePath.split(path.sep);
+
+			if (pathSegments.some((segment) => ignoredSegments.has(segment))) {
+				continue;
+			}
 			if (entry.isDirectory()) {
 				await walk(resolvedPath);
 				continue;
 			}
 
-			if (entry.isFile() && resolvedPath.toLowerCase().includes(String(query || '').toLowerCase())) {
-				matches.push(path.relative(workspaceRoot, resolvedPath));
+			if (entry.isFile() && relativePath.toLowerCase().includes(String(query || '').toLowerCase())) {
+				matches.push(relativePath);
 			}
 		}
 	}
 
-	await walk(workspaceRoot);
+	for (const root of searchRoots) {
+		// Only scan the source tree that matters for Luna tasks.
+		// This keeps agent file search fast and avoids vendored dependencies.
+		// eslint-disable-next-line no-await-in-loop
+		await walk(path.join(workspaceRoot, root));
+	}
+
+	const readmePath = path.join(workspaceRoot, 'README.md');
+	if (String(query || '').toLowerCase() && 'README.md'.toLowerCase().includes(String(query || '').toLowerCase())) {
+		matches.push('README.md');
+	}
 	return matches.slice(0, 25);
 }
 

@@ -1,21 +1,45 @@
 const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
+const { spawn } = require('child_process');
 const { openUrl, readClipboardText, searchWorkspaceFiles, writeClipboardText } = require('../tools');
-
-const execFileAsync = promisify(execFile);
 
 async function runPythonHelper(scriptPath, input) {
 	const candidates = [process.env.PYTHON_EXECUTABLE, process.env.PYTHON, 'python'];
 
 	for (const command of candidates.filter(Boolean)) {
 		try {
-			const result = await execFileAsync(command, [scriptPath], {
-				input: JSON.stringify(input),
-				maxBuffer: 1024 * 1024,
-				windowsHide: true,
+			const result = await new Promise((resolve, reject) => {
+				const child = spawn(command, [scriptPath], {
+					windowsHide: true,
+				});
+				let stdout = '';
+				let stderr = '';
+
+				child.stdout.on('data', (chunk) => {
+					stdout += chunk.toString('utf8');
+				});
+
+				child.stderr.on('data', (chunk) => {
+					stderr += chunk.toString('utf8');
+				});
+
+				child.on('error', reject);
+				child.on('close', (code) => {
+					if (code !== 0) {
+						reject(new Error(stderr || `Python exited with code ${code}`));
+						return;
+					}
+
+					try {
+						resolve(JSON.parse(stdout));
+					} catch (error) {
+						reject(error);
+					}
+				});
+
+				child.stdin.end(`${JSON.stringify(input)}\n`);
 			});
-			return JSON.parse(result.stdout);
+
+			return result;
 		} catch (_error) {
 			// Try the next interpreter.
 		}

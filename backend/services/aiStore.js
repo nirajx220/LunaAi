@@ -1,12 +1,10 @@
 const fs = require('fs');
 const fsp = require('fs/promises');
-const { execFile } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
-const { promisify } = require('util');
 
 const dataDir = path.join(__dirname, '..', 'data');
 const memoryFile = path.join(dataDir, 'conversation-memory.json');
-const execFileAsync = promisify(execFile);
 const embeddingWorkerPath = path.join(__dirname, '..', 'python', 'embedding_worker.py');
 
 function tokenize(text) {
@@ -115,12 +113,39 @@ async function embedTextsWithPython(texts) {
 
 	for (const candidate of pythonCommands.filter((entry) => entry.command)) {
 		try {
-			const result = await execFileAsync(candidate.command, [...candidate.args, embeddingWorkerPath], {
-				input: JSON.stringify({ texts }),
-				maxBuffer: 1024 * 1024,
-				windowsHide: true,
+			const result = await new Promise((resolve, reject) => {
+				const child = spawn(candidate.command, [...candidate.args, embeddingWorkerPath], {
+					windowsHide: true,
+				});
+				let stdout = '';
+				let stderr = '';
+
+				child.stdout.on('data', (chunk) => {
+					stdout += chunk.toString('utf8');
+				});
+
+				child.stderr.on('data', (chunk) => {
+					stderr += chunk.toString('utf8');
+				});
+
+				child.on('error', reject);
+				child.on('close', (code) => {
+					if (code !== 0) {
+						reject(new Error(stderr || `Python exited with code ${code}`));
+						return;
+					}
+
+					try {
+						resolve(JSON.parse(stdout));
+					} catch (error) {
+						reject(error);
+					}
+				});
+
+				child.stdin.end(`${JSON.stringify({ texts })}\n`);
 			});
-			return JSON.parse(result.stdout).embeddings || [];
+
+			return result.embeddings || [];
 		} catch (error) {
 			lastError = error;
 		}
