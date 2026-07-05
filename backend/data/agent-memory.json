@@ -23,6 +23,63 @@
         ]
       },
       "createdAt": "2026-07-05T14:22:43.261Z"
+    },
+    {
+      "type": "plan",
+      "payload": {
+        "goal": "Find files related to agents in the workspace",
+        "goalType": "filesystem",
+        "plannedAt": "2026-07-05T14:28:15.837Z",
+        "rationale": "Luna identified this task as filesystem and chose the minimal tool path.",
+        "steps": [
+          {
+            "id": "reflect-intent",
+            "tool": "reflection",
+            "action": "summarize_intent",
+            "input": "Find files related to agents in the workspace"
+          },
+          {
+            "id": "filesystem-search",
+            "tool": "filesystem",
+            "action": "search_files",
+            "input": "Find files related to agents in the workspace"
+          }
+        ]
+      },
+      "createdAt": "2026-07-05T14:28:15.839Z"
+    },
+    {
+      "type": "plan",
+      "payload": {
+        "goal": "Find files related to agents in the workspace",
+        "goalType": "filesystem",
+        "plannedAt": "2026-07-05T14:33:55.979Z",
+        "rationale": "Luna identified this task as filesystem and chose the minimal tool path.",
+        "steps": [
+          {
+            "id": "reflect-intent",
+            "tool": "reflection",
+            "action": "summarize_intent",
+            "input": "Find files related to agents in the workspace"
+          },
+          {
+            "id": "filesystem-search",
+            "tool": "filesystem",
+            "action": "search_files",
+            "input": "Find files related to agents in the workspace"
+          }
+        ]
+      },
+      "createdAt": "2026-07-05T14:33:55.982Z"
+    },
+    {
+      "type": "reflection",
+      "payload": {
+        "planSummary": "Planned 2 step(s) and executed 2.",
+        "successSummary": "2 step(s) completed with supported tools.",
+        "followUp": "The current tool chain covered the task end to end."
+      },
+      "createdAt": "2026-07-05T14:33:56.075Z"
     }
   ]
 }
