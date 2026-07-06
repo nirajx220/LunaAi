@@ -9,6 +9,8 @@
     "dev:backend": "node backend/server.js",
     "dev:desktop": "wait-on http://localhost:5173 && start /wait \"\" electron .",
     "build:frontend": "vite build --config frontend/vite.config.js",
+	"test:agent": "node --test backend/agents/agent.test.js",
+	"test:backend": "node --test backend/agents/agent.test.js backend/infrastructure.test.js",
     "start:backend": "node backend/server.js"
   },
   "dependencies": {

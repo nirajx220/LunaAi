@@ -1,92 +1,161 @@
 const fs = require('fs/promises');
-const { execFile } = require('child_process');
 const path = require('path');
+const { execFile, spawn } = require('child_process');
 const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
+const workspaceRoot = path.resolve(__dirname, '..', '..', '..');
+const ignoredDirectories = new Set(['.git', 'node_modules', 'dist', 'coverage', '.vite']);
 
-async function runPowerShell(command) {
-	const result = await execFileAsync('powershell', ['-NoProfile', '-Command', command], {
-		windowsHide: true,
-		maxBuffer: 1024 * 1024,
-	});
-
-	return String(result.stdout || '').trim();
-}
-
-async function readClipboardText() {
-	try {
-		return await runPowerShell('Get-Clipboard');
-	} catch (_error) {
-		return '';
+class ToolError extends Error {
+	constructor(message, code = 'TOOL_ERROR', statusCode = 400) {
+		super(message);
+		this.name = 'ToolError';
+		this.code = code;
+		this.statusCode = statusCode;
 	}
 }
 
-async function writeClipboardText(text) {
-	const escaped = String(text || '').replace(/'/g, "''");
-	await runPowerShell(`Set-Clipboard -Value '${escaped}'`);
-	return true;
+function assertInsideWorkspace(inputPath = '.') {
+	const resolved = path.resolve(workspaceRoot, String(inputPath || '.'));
+	const relative = path.relative(workspaceRoot, resolved);
+	if (relative.startsWith('..') || path.isAbsolute(relative)) {
+		throw new ToolError('Filesystem access is restricted to the Luna workspace.', 'PATH_OUTSIDE_WORKSPACE', 403);
+	}
+	return resolved;
 }
 
-async function searchWorkspaceFiles(query) {
-	const workspaceRoot = path.join(__dirname, '..', '..', '..');
+function extractUrl(value) {
+	const candidate = String(value || '').match(/https?:\/\/[^\s]+/i)?.[0];
+	if (!candidate) return null;
+	const url = new URL(candidate);
+	if (!['http:', 'https:'].includes(url.protocol)) {
+		throw new ToolError('Only HTTP and HTTPS URLs are allowed.', 'UNSAFE_URL');
+	}
+	return url.toString();
+}
+
+async function runPowerShell(script, args = []) {
+	const variables = args.map((value, index) => `$a${index}=$args[${index}]`).join(';');
+	const { stdout } = await execFileAsync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `${variables};${script}`, ...args], {
+		windowsHide: true,
+		maxBuffer: 1024 * 1024,
+	});
+	return String(stdout || '').trim();
+}
+
+async function walkFiles(startPath, query, limit = 50) {
 	const matches = [];
-	const ignoredSegments = new Set(['node_modules', '.git', 'dist', '.vite', 'coverage']);
-	const searchRoots = ['backend', 'desktop', 'frontend', 'docs'];
-
-	async function walk(directoryPath) {
-		let entries;
-		try {
-			entries = await fs.readdir(directoryPath, { withFileTypes: true });
-		} catch (_error) {
-			return;
-		}
-
+	const needle = String(query || '').toLowerCase();
+	async function walk(directory) {
+		if (matches.length >= limit) return;
+		let entries = [];
+		try { entries = await fs.readdir(directory, { withFileTypes: true }); } catch { return; }
 		for (const entry of entries) {
-			const resolvedPath = path.join(directoryPath, entry.name);
-			const relativePath = path.relative(workspaceRoot, resolvedPath);
-			const pathSegments = relativePath.split(path.sep);
+			if (matches.length >= limit || ignoredDirectories.has(entry.name)) continue;
+			const absolute = path.join(directory, entry.name);
+			if (entry.isDirectory()) await walk(absolute);
+			else if (!needle || entry.name.toLowerCase().includes(needle)) matches.push(path.relative(workspaceRoot, absolute));
+		}
+	}
+	await walk(startPath);
+	return matches;
+}
 
-			if (pathSegments.some((segment) => ignoredSegments.has(segment))) {
-				continue;
-			}
-			if (entry.isDirectory()) {
-				await walk(resolvedPath);
-				continue;
-			}
+const definitions = {
+	reflection: { actions: ['summarize_intent'], sideEffect: false },
+	memory: { actions: ['store_note', 'search'], sideEffect: false },
+	filesystem: { actions: ['search_files', 'read_file', 'write_file'], sideEffect: true },
+	clipboard: { actions: ['read_text', 'write_text'], sideEffect: true },
+	browser: { actions: ['open_url', 'search_web'], sideEffect: true },
+	calendar: { actions: ['create_event_draft'], sideEffect: true },
+	email: { actions: ['create_email_draft'], sideEffect: true },
+	voice: { actions: ['speak', 'listen'], sideEffect: true, clientSide: true },
+	vision: { actions: ['capture_screen', 'capture_camera', 'inspect_image'], sideEffect: true, clientSide: true },
+	automation: { actions: ['open_application', 'wait'], sideEffect: true },
+};
 
-			if (entry.isFile() && relativePath.toLowerCase().includes(String(query || '').toLowerCase())) {
-				matches.push(relativePath);
-			}
+async function executeTool(step, context = {}) {
+	const input = step.input && typeof step.input === 'object' ? step.input : { text: String(step.input || '') };
+	const text = String(input.text || input.query || '');
+
+	if (step.tool === 'reflection') return { intentSummary: text.trim(), assumptions: input.assumptions || [] };
+	if (step.tool === 'memory') return context.memory?.search(text) || { queued: true, note: text };
+
+	if (step.tool === 'filesystem') {
+		if (step.action === 'search_files') {
+			const root = assertInsideWorkspace(input.path || '.');
+			return { matches: await walkFiles(root, input.query || text, Math.min(Number(input.limit) || 50, 100)) };
+		}
+		if (step.action === 'read_file') {
+			const filePath = assertInsideWorkspace(input.path);
+			const stat = await fs.stat(filePath);
+			if (stat.size > 1024 * 1024) throw new ToolError('File exceeds the 1 MB agent read limit.', 'FILE_TOO_LARGE');
+			return { path: path.relative(workspaceRoot, filePath), content: await fs.readFile(filePath, 'utf8') };
+		}
+		if (step.action === 'write_file') {
+			const filePath = assertInsideWorkspace(input.path);
+			await fs.mkdir(path.dirname(filePath), { recursive: true });
+			await fs.writeFile(filePath, String(input.content || ''), { encoding: 'utf8', flag: input.overwrite ? 'w' : 'wx' });
+			return { path: path.relative(workspaceRoot, filePath), written: true };
 		}
 	}
 
-	for (const root of searchRoots) {
-		// Only scan the source tree that matters for Luna tasks.
-		// This keeps agent file search fast and avoids vendored dependencies.
-		// eslint-disable-next-line no-await-in-loop
-		await walk(path.join(workspaceRoot, root));
+	if (step.tool === 'clipboard') {
+		if (context.clipboard?.[step.action]) return context.clipboard[step.action](input);
+		if (step.action === 'read_text') return { text: await runPowerShell('Get-Clipboard -Raw') };
+		if (step.action === 'write_text') {
+			await runPowerShell("Set-Clipboard -Value $a0", [text]);
+			return { written: true, length: text.length };
+		}
 	}
 
-	const readmePath = path.join(workspaceRoot, 'README.md');
-	if (String(query || '').toLowerCase() && 'README.md'.toLowerCase().includes(String(query || '').toLowerCase())) {
-		matches.push('README.md');
+	if (step.tool === 'browser') {
+		const url = step.action === 'search_web'
+			? `https://www.google.com/search?q=${encodeURIComponent(input.query || text)}`
+			: extractUrl(input.url || text);
+		if (!url) throw new ToolError('A valid HTTP(S) URL is required.', 'INVALID_URL');
+		if (context.openExternal) await context.openExternal(url);
+		else await execFileAsync('explorer.exe', [url], { windowsHide: true });
+		return { openedUrl: url };
 	}
-	return matches.slice(0, 25);
+
+	if (step.tool === 'calendar') {
+		const url = `https://calendar.google.com/calendar/r/eventedit?text=${encodeURIComponent(input.title || text)}&details=${encodeURIComponent(input.details || '')}`;
+		if (context.openExternal) await context.openExternal(url); else await execFileAsync('explorer.exe', [url], { windowsHide: true });
+		return { draftUrl: url };
+	}
+
+	if (step.tool === 'email') {
+		const url = `mailto:${encodeURIComponent(input.to || '')}?subject=${encodeURIComponent(input.subject || 'Luna draft')}&body=${encodeURIComponent(input.body || text)}`;
+		if (context.openExternal) await context.openExternal(url); else await execFileAsync('explorer.exe', [url], { windowsHide: true });
+		return { draftUrl: url };
+	}
+
+	if (step.tool === 'voice' || step.tool === 'vision') {
+		return { clientAction: { type: `${step.tool}:${step.action}`, payload: input }, requiresClient: true };
+	}
+
+	if (step.tool === 'automation') {
+		if (step.action === 'wait') {
+			const durationMs = Math.min(Math.max(Number(input.durationMs) || 0, 0), 10000);
+			await new Promise((resolve) => setTimeout(resolve, durationMs));
+			return { waitedMs: durationMs };
+		}
+		const allowedApps = { calculator: 'calc.exe', notepad: 'notepad.exe', explorer: 'explorer.exe' };
+		const appName = String(input.application || text).toLowerCase();
+		const command = allowedApps[appName];
+		if (!command) throw new ToolError(`Application is not allowlisted: ${appName}`, 'APP_NOT_ALLOWED', 403);
+		const child = spawn(command, [], { detached: true, stdio: 'ignore', windowsHide: false });
+		child.unref();
+		return { openedApplication: appName };
+	}
+
+	throw new ToolError(`Unsupported tool action: ${step.tool}.${step.action}`, 'UNSUPPORTED_TOOL');
 }
 
-async function openUrl(url) {
-	const escaped = String(url || '').replace(/&/g, '^&');
-	await execFileAsync('cmd', ['/c', 'start', '', escaped], {
-		windowsHide: true,
-		maxBuffer: 1024 * 1024,
-	});
-	return url;
+function listTools() {
+	return Object.entries(definitions).map(([name, definition]) => ({ name, ...definition }));
 }
 
-module.exports = {
-	readClipboardText,
-	writeClipboardText,
-	searchWorkspaceFiles,
-	openUrl,
-};
+module.exports = { ToolError, definitions, executeTool, listTools, workspaceRoot };

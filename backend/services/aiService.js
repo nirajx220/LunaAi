@@ -123,7 +123,7 @@ async function createChatResponse(payload) {
 	const responseLength = String(payload.responseLength || 'balanced').trim();
 	const conversation = trimConversation(payload.conversation);
 	const focus = inferFocus(message);
-	const { memoryMatches, knowledgeMatches } = await searchContext(message);
+	const { memoryMatches, knowledgeMatches } = await searchContext(message, payload.userId);
 	const systemPrompt = buildSystemPrompt({ focus, memoryMatches, knowledgeMatches, assistantName, responseLength });
 	const answer = buildAssistantReply({ message, focus, memoryMatches, knowledgeMatches, conversation, assistantName, responseLength });
 	const toolSuggestions = buildToolSuggestions(message);
@@ -135,7 +135,8 @@ async function createChatResponse(payload) {
 		toolSuggestions,
 		memoryMatches: memoryMatches.map((entry) => entry.source),
 		knowledgeMatches: knowledgeMatches.map((entry) => entry.source),
-	});
+		model: process.env.LUNA_AI_MODEL || assistantName || 'luna-local',
+	}, payload.userId);
 
 	return {
 		provider: 'local',

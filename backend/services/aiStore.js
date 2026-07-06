@@ -2,9 +2,11 @@ const fs = require('fs');
 const fsp = require('fs/promises');
 const { spawn } = require('child_process');
 const path = require('path');
+const crypto = require('crypto');
+const db = require('../database');
+const { cache } = require('./cache');
 
 const dataDir = path.join(__dirname, '..', 'data');
-const memoryFile = path.join(dataDir, 'conversation-memory.json');
 const embeddingWorkerPath = path.join(__dirname, '..', 'python', 'embedding_worker.py');
 
 function tokenize(text) {
@@ -194,37 +196,31 @@ async function writeJson(filePath, value) {
 	await fsp.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
-async function loadMemoryStore() {
-	return readJson(memoryFile, { sessions: [] });
+function ownerScope(userId) { return userId ? `user:${userId}` : 'local'; }
+function parseJson(value, fallback = {}) { try { return JSON.parse(value); } catch { return fallback; } }
+
+async function listMemorySessions(userId) {
+	const conversations = await db.all('SELECT * FROM conversations WHERE owner_scope = ? ORDER BY updated_at DESC', [ownerScope(userId)]);
+	return Promise.all(conversations.map(async (conversation) => {
+		const rows = await db.all('SELECT role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at', [conversation.id]);
+		return {
+			sessionId: conversation.session_key, updatedAt: conversation.updated_at,
+			lastTurn: [...rows].reverse().find((row) => row.role === 'user')?.content?.slice(0, 500) || '',
+			metadata: parseJson(conversation.metadata_json),
+			turns: rows.map((row) => ({ role: row.role, content: row.content, createdAt: row.created_at })),
+		};
+	}));
 }
 
-async function saveMemoryStore(store) {
-	await writeJson(memoryFile, store);
+async function deleteMemorySession(sessionId, userId) {
+	const result = await db.run('DELETE FROM conversations WHERE owner_scope = ? AND session_key = ?', [ownerScope(userId), String(sessionId)]);
+	return result.changes > 0;
 }
 
-async function listMemorySessions() {
-	const store = await loadMemoryStore();
-	return [...store.sessions].sort((left, right) => {
-		return new Date(right.updatedAt || 0) - new Date(left.updatedAt || 0);
-	});
-}
-
-async function deleteMemorySession(sessionId) {
-	const store = await loadMemoryStore();
-	const nextSessions = store.sessions.filter((entry) => entry.sessionId !== String(sessionId));
-	const removed = nextSessions.length !== store.sessions.length;
-
-	if (!removed) {
-		return false;
-	}
-
-	store.sessions = nextSessions;
-	await saveMemoryStore(store);
-	return true;
-}
-
-async function clearMemoryStore() {
-	await saveMemoryStore({ sessions: [] });
+async function clearMemoryStore(userId) {
+	const scope = ownerScope(userId);
+	await db.run('DELETE FROM conversations WHERE owner_scope = ?', [scope]);
+	await db.run('DELETE FROM memories WHERE owner_scope = ?', [scope]);
 }
 
 function normalizeConversationTurn(turn) {
@@ -235,36 +231,49 @@ function normalizeConversationTurn(turn) {
 	};
 }
 
-async function recordConversationTurn(sessionId, userMessage, assistantMessage, metadata = {}) {
-	const store = await loadMemoryStore();
-	const normalizedSessionId = String(sessionId || 'default');
-	let session = store.sessions.find((entry) => entry.sessionId === normalizedSessionId);
-
-	if (!session) {
-		session = {
-			sessionId: normalizedSessionId,
-			turns: [],
-		};
-		store.sessions.push(session);
+async function recordConversationTurn(sessionId, userMessage, assistantMessage, metadata = {}, userId) {
+	const scope = ownerScope(userId);
+	const sessionKey = String(sessionId || 'default').slice(0, 200);
+	const now = new Date().toISOString();
+	let conversation = await db.get('SELECT id FROM conversations WHERE owner_scope = ? AND session_key = ?', [scope, sessionKey]);
+	if (!conversation) {
+		conversation = { id: crypto.randomUUID() };
+		await db.run('INSERT INTO conversations (id, owner_scope, owner_user_id, session_key, title, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+			conversation.id, scope, userId || null, sessionKey, String(userMessage || '').slice(0, 120), JSON.stringify(metadata), now, now,
+		]);
+	} else {
+		await db.run('UPDATE conversations SET metadata_json = ?, updated_at = ? WHERE id = ?', [JSON.stringify(metadata), now, conversation.id]);
 	}
+	await db.run('INSERT INTO messages (id, conversation_id, role, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), conversation.id, 'user', String(userMessage), '{}', now]);
+	await db.run('INSERT INTO messages (id, conversation_id, role, content, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)', [crypto.randomUUID(), conversation.id, 'assistant', String(assistantMessage), JSON.stringify(metadata), new Date().toISOString()]);
+	await db.run('INSERT INTO prompt_history (id, conversation_id, owner_scope, owner_user_id, prompt, response, model, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+		crypto.randomUUID(), conversation.id, scope, userId || null, String(userMessage), String(assistantMessage), metadata.model || null, JSON.stringify(metadata), now,
+	]);
+	await db.run(`DELETE FROM messages WHERE conversation_id = ? AND id NOT IN
+		(SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 80)`, [conversation.id, conversation.id]);
+}
 
-	session.turns.push(
-		normalizeConversationTurn({ role: 'user', content: userMessage }),
-		normalizeConversationTurn({ role: 'assistant', content: assistantMessage }),
-	);
+async function listPromptHistory(userId, limit = 50) {
+	return db.all('SELECT id, conversation_id AS conversationId, prompt, response, model, metadata_json AS metadata, created_at AS createdAt FROM prompt_history WHERE owner_scope = ? ORDER BY created_at DESC LIMIT ?', [ownerScope(userId), Math.min(Number(limit) || 50, 200)]);
+}
 
-	if (session.turns.length > 80) {
-		session.turns = session.turns.slice(-80);
-	}
+async function storeMemory(content, { userId, kind = 'explicit', source = 'user', importance = 0.5, metadata = {} } = {}) {
+	const now = new Date().toISOString();
+	const memory = { id: crypto.randomUUID(), content: String(content || '').trim(), kind, source, importance: Math.min(Math.max(Number(importance) || 0.5, 0), 1), createdAt: now };
+	if (!memory.content) throw new Error('Memory content is required.');
+	await db.run('INSERT INTO memories (id, owner_scope, owner_user_id, kind, content, source, importance, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+		memory.id, ownerScope(userId), userId || null, memory.kind, memory.content, memory.source, memory.importance, JSON.stringify(metadata), now, now,
+	]);
+	return memory;
+}
 
-	session.updatedAt = new Date().toISOString();
-	session.lastTurn = String(userMessage || '').slice(0, 500);
-	session.metadata = metadata;
-
-	await saveMemoryStore(store);
+async function listMemories(userId, limit = 100) {
+	return db.all('SELECT id, kind, content, source, importance, metadata_json AS metadata, created_at AS createdAt, updated_at AS updatedAt FROM memories WHERE owner_scope = ? ORDER BY importance DESC, updated_at DESC LIMIT ?', [ownerScope(userId), Math.min(Number(limit) || 100, 500)]);
 }
 
 async function loadKnowledgeSources() {
+	const cached = cache.get('knowledge-sources');
+	if (cached) return cached;
 	const workspaceRoot = path.join(__dirname, '..', '..');
 	const sources = [];
 	const visited = new Set();
@@ -320,10 +329,10 @@ async function loadKnowledgeSources() {
 	const sourceTexts = sources.map((entry) => entry.text);
 	const embeddings = sourceTexts.length ? await createEmbeddings(sourceTexts) : [];
 
-	return sources.map((entry, index) => ({
+	return cache.set('knowledge-sources', sources.map((entry, index) => ({
 		...entry,
 		vector: embeddings[index] || normalizeNumericVector(mapToNumericVector(createVector(entry.text))),
-	}));
+	})));
 }
 
 function rankBySimilarity(query, entries, limit = 3) {
@@ -340,17 +349,16 @@ function rankBySimilarity(query, entries, limit = 3) {
 		.map(({ vector, ...entry }) => entry);
 }
 
-async function searchContext(query) {
-	const [memoryStore, knowledgeSources] = await Promise.all([loadMemoryStore(), loadKnowledgeSources()]);
-	const memoryEntries = memoryStore.sessions.flatMap((session) =>
-		session.turns.map((turn, index) => ({
-			source: `memory:${session.sessionId}:${index}`,
-			text: turn.content,
-			vector: null,
-			sessionId: session.sessionId,
-			role: turn.role,
-		})),
-	);
+async function searchContext(query, userId) {
+	const [messageRows, storedMemories, knowledgeSources] = await Promise.all([
+		db.all(`SELECT m.id, m.role, m.content, c.session_key FROM messages m JOIN conversations c ON c.id = m.conversation_id
+			WHERE c.owner_scope = ? ORDER BY m.created_at DESC LIMIT 500`, [ownerScope(userId)]),
+		listMemories(userId, 500), loadKnowledgeSources(),
+	]);
+	const memoryEntries = [
+		...messageRows.map((row) => ({ source: `conversation:${row.session_key}:${row.id}`, text: row.content, vector: null, sessionId: row.session_key, role: row.role })),
+		...storedMemories.map((row) => ({ source: `memory:${row.id}`, text: row.content, vector: null, role: 'memory' })),
+	];
 
 	const memoryVectors = memoryEntries.length ? await createEmbeddings(memoryEntries.map((entry) => entry.text)) : [];
 	const enrichedMemoryEntries = memoryEntries.map((entry, index) => ({
@@ -373,7 +381,10 @@ module.exports = {
 	cosineSimilarityArray,
 	clearMemoryStore,
 	deleteMemorySession,
+	listMemories,
 	listMemorySessions,
+	listPromptHistory,
 	recordConversationTurn,
 	searchContext,
+	storeMemory,
 };

@@ -2,6 +2,10 @@ node_modules
 dist
 frontend/dist
 backend/node_modules
+backend/data/*.sqlite3
+backend/data/*.sqlite3-shm
+backend/data/*.sqlite3-wal
+.env
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
