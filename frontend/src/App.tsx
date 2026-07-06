@@ -7,6 +7,7 @@ import Home from './pages/Home';
 import Memory from './pages/Memory';
 import Settings from './pages/Settings';
 import Voice from './pages/Voice';
+import Features from './pages/Features';
 import type { AppInfo, AssistantSettings, ScreenName } from './types';
 
 const defaults: AssistantSettings = { userName: 'Niraj', assistantName: 'Luna', language: 'English', theme: 'Midnight Cyan', model: 'luna-local', responseLength: 'balanced' };
@@ -35,6 +36,7 @@ export default function App() {
 	const content = screen === 'Home' ? <Home settings={settings} appInfo={appInfo} onNavigate={setScreen} />
 		: screen === 'Chat' ? <Chat settings={settings} />
 		: screen === 'Agent' ? <AgentConsolePanel assistantName={settings.assistantName} />
+		: screen === 'Features' ? <Features />
 		: screen === 'Memory' ? <Memory />
 		: screen === 'Voice' ? <Voice />
 		: <Settings value={settings} onChange={setSettings} />;

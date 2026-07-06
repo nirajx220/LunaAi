@@ -158,4 +158,4 @@ function listTools() {
 	return Object.entries(definitions).map(([name, definition]) => ({ name, ...definition }));
 }
 
-module.exports = { ToolError, definitions, executeTool, listTools, workspaceRoot };
+module.exports = { ToolError, assertInsideWorkspace, definitions, executeTool, listTools, workspaceRoot };

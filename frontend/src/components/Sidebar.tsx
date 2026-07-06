@@ -2,7 +2,7 @@ import type { ScreenName } from '../types';
 
 const screens: { name: ScreenName; label: string }[] = [
 	{ name: 'Home', label: 'Home' }, { name: 'Chat', label: 'AI Chat' }, { name: 'Agent', label: 'Agent System' },
-	{ name: 'Memory', label: 'Memory' }, { name: 'Voice', label: 'Voice' }, { name: 'Settings', label: 'Settings' },
+	{ name: 'Features', label: 'AI Features' }, { name: 'Memory', label: 'Memory' }, { name: 'Voice', label: 'Voice' }, { name: 'Settings', label: 'Settings' },
 ];
 
 export default function Sidebar({ active, onNavigate }: { active: ScreenName; onNavigate: (screen: ScreenName) => void }) {

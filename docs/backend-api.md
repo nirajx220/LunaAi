@@ -24,6 +24,18 @@ Authentication is optional for local development and mandatory when `NODE_ENV=pr
 - `GET|DELETE /api/agent/memory`
 - `GET /api/settings`
 - `PUT|DELETE /api/settings/:key`
+- `GET /api/features`
+- `POST /api/features/file-analysis`
+- `POST /api/features/code-assistant`
+- `POST /api/features/desktop-search`
+- `POST /api/features/pdf-qa`
+- `POST /api/features/screenshot-understanding`
+- `POST /api/features/clipboard-memory`
+- `POST /api/features/local-rag`
+- `POST /api/features/calendar-draft`
+- `POST /api/features/gmail-draft`
+
+The local screenshot endpoint validates the captured image and reports its properties. Semantic visual interpretation requires connecting a multimodal model. Calendar and Gmail endpoints intentionally return user-reviewable compose URLs; they do not write to Google accounts without an OAuth connector.
 
 ## Production behavior
 

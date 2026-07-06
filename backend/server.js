@@ -11,6 +11,7 @@ const aiRouter = require('./routes/ai');
 const agentRouter = require('./routes/agent');
 const authRouter = require('./routes/auth');
 const settingsRouter = require('./routes/settings');
+const featuresRouter = require('./routes/features');
 
 function createApp() {
 	const app = express();
@@ -29,6 +30,7 @@ function createApp() {
 	});
 	app.use('/api/auth', authRouter);
 	app.use('/api/settings', settingsRouter);
+	app.use('/api/features', productionAuthentication, featuresRouter);
 	app.use('/api/ai', productionAuthentication, aiRouter);
 	app.use('/api/agent', productionAuthentication, agentRouter);
 	app.use((_request, _response, next) => next(notFound('API route not found.')));

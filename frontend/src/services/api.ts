@@ -22,4 +22,6 @@ export const api = {
 	login: (email: string, password: string) => request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
 	settings: (token: string) => request('/settings', { token }),
 	setSetting: (token: string, key: string, value: unknown) => request(`/settings/${encodeURIComponent(key)}`, { method: 'PUT', token, body: JSON.stringify({ value }) }),
+	features: () => request<{ features: { id: string; status: string; description: string }[] }>('/features'),
+	feature: <T>(name: string, body: unknown) => request<T>(`/features/${name}`, { method: 'POST', body: JSON.stringify(body) }),
 };

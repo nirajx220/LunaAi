@@ -1,4 +1,4 @@
-export type ScreenName = 'Home' | 'Chat' | 'Agent' | 'Settings' | 'Voice' | 'Memory';
+export type ScreenName = 'Home' | 'Chat' | 'Agent' | 'Features' | 'Settings' | 'Voice' | 'Memory';
 
 export interface AssistantSettings {
 	userName: string;

@@ -12,6 +12,7 @@ const db = require('./database');
 const { authenticateToken, login, logout, register } = require('./services/authService');
 const { listMemorySessions, listPromptHistory, recordConversationTurn, storeMemory, listMemories } = require('./services/aiStore');
 const { listSettings, setSetting } = require('./services/settingsService');
+const { analyzeCode, analyzeFile, desktopSearch, features, inspectImage } = require('./services/featureService');
 
 test.before(async () => db.initializeDatabase());
 test.after(async () => {
@@ -46,4 +47,19 @@ test('settings, conversations, prompts and memories preserve ownership', async (
 	await storeMemory('Favorite color is blue', { userId: user.id, kind: 'preference', importance: 0.9 });
 	assert.equal((await listMemories(user.id))[0].kind, 'preference');
 	assert.equal((await listMemorySessions())[0], undefined);
+});
+
+test('AI feature registry and local analyzers are operational', async () => {
+	assert.equal(features.length, 13);
+	const analysis = await analyzeFile({ path: 'README.md', question: 'Electron Vite' });
+	assert.equal(analysis.path, 'README.md');
+	assert.ok(analysis.characters > 0);
+	const code = await analyzeCode({ code: 'function hello() { return true; } // TODO test', task: 'function todo' });
+	assert.equal(code.functions, 1);
+	assert.equal(code.todos.length, 1);
+	const search = await desktopSearch('server.js');
+	assert.ok(search.matches.some((entry) => entry.endsWith('server.js')));
+	const png = Buffer.alloc(24); png.writeUInt32BE(32, 16); png.writeUInt32BE(16, 20);
+	const image = inspectImage({ image: `data:image/png;base64,${png.toString('base64')}` });
+	assert.equal(image.width, 32);
 });
