@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const db = require('../database');
 const { cache } = require('./cache');
+const config = require('../config');
 
 const dataDir = path.join(__dirname, '..', 'data');
 const embeddingWorkerPath = path.join(__dirname, '..', 'python', 'embedding_worker.py');
@@ -106,7 +107,7 @@ async function embedTextsWithPython(texts) {
 	}
 
 	const pythonCommands = [
-		{ command: process.env.PYTHON_EXECUTABLE, args: [] },
+		{ command: config.pythonExecutable, args: [] },
 		{ command: process.env.PYTHON, args: [] },
 		{ command: 'python', args: [] },
 		{ command: 'py', args: ['-3'] },

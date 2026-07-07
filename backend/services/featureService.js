@@ -4,6 +4,7 @@ const { spawn } = require('child_process');
 const { assertInsideWorkspace, executeTool } = require('../agents/tools');
 const { badRequest } = require('../lib/errors');
 const { searchContext, storeMemory } = require('./aiStore');
+const config = require('../config');
 
 const workerPath = path.join(__dirname, '..', 'python', 'document_worker.py');
 const textExtensions = new Set(['.txt', '.md', '.json', '.js', '.jsx', '.ts', '.tsx', '.css', '.html', '.py', '.sql', '.yaml', '.yml', '.csv', '.pdf']);
@@ -22,7 +23,7 @@ function tokenize(text) { return new Set(String(text || '').toLowerCase().match(
 function score(queryTokens, text) { const tokens = tokenize(text); return [...queryTokens].reduce((sum, token) => sum + (tokens.has(token) ? 1 : 0), 0); }
 
 function runDocumentWorker(filePath) {
-	const candidates = [process.env.PYTHON_EXECUTABLE, process.env.PYTHON, 'python', 'py'].filter(Boolean);
+	const candidates = [config.pythonExecutable, process.env.PYTHON, 'python', 'py'].filter(Boolean);
 	return new Promise(async (resolve, reject) => {
 		let lastError;
 		for (const command of candidates) {

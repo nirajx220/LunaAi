@@ -1,4 +1,7 @@
 const path = require('path');
+const fs = require('fs');
+
+const projectVenvPython = path.join(__dirname, '..', '.venv', 'Scripts', 'python.exe');
 
 function integer(name, fallback, minimum = 0) {
 	const value = Number(process.env[name] ?? fallback);
@@ -22,6 +25,7 @@ const config = Object.freeze({
 	maxBodyBytes: process.env.MAX_BODY_BYTES || '1mb',
 	trustProxy: process.env.TRUST_PROXY === 'true',
 	allowedOrigins: (process.env.ALLOWED_ORIGINS || '').split(',').map((item) => item.trim()).filter(Boolean),
+	pythonExecutable: process.env.PYTHON_EXECUTABLE || (fs.existsSync(projectVenvPython) ? projectVenvPython : 'python'),
 });
 
 if (config.isProduction && !config.authRequired) throw new Error('AUTH_REQUIRED cannot be disabled in production.');
